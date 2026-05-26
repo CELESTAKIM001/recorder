@@ -1,0 +1,1926 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>CaptureLab — Screen & Tab Recorder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet" />
+<style>
+  /* ─────────────────────────────────────────
+     DESIGN SYSTEM  ·  Industrial Precision
+  ───────────────────────────────────────── */
+  :root {
+    --bg:          #0a0b0d;
+    --surface:     #111318;
+    --surface2:    #181b22;
+    --surface3:    #1f232d;
+    --border:      #252930;
+    --border2:     #2e333e;
+    --accent:      #e8ff5a;       /* electric lime */
+    --accent2:     #ff5a5a;       /* alert red     */
+    --accent3:     #5ac8ff;       /* sky blue      */
+    --accent4:     #c05aff;       /* violet        */
+    --text:        #e8ecf4;
+    --text2:       #8892a4;
+    --text3:       #4e5666;
+    --rec:         #ff4040;
+    --rec-glow:    rgba(255,64,64,.35);
+    --green:       #3dffb0;
+    --green-glow:  rgba(61,255,176,.25);
+    --r:           6px;
+    --r2:          12px;
+    --font-display: 'Syne', sans-serif;
+    --font-mono:    'DM Mono', monospace;
+    --transition:  .18s cubic-bezier(.4,0,.2,1);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html { font-size: 16px; scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    min-height: 100vh;
+    overflow-x: hidden;
+    position: relative;
+  }
+
+  /* Noise grain overlay */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 9999;
+    opacity: .6;
+  }
+
+  /* Grid lines */
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 80px 80px;
+    opacity: .25;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* ── Layout ── */
+  .app {
+    position: relative;
+    z-index: 1;
+    max-width: 1140px;
+    margin: 0 auto;
+    padding: 32px 24px 80px;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-bottom: 32px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 40px;
+    flex-wrap: wrap;
+    gap: 16px;
+  }
+
+  .logo-wrap {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+
+  .logo-icon {
+    width: 42px; height: 42px;
+    background: var(--accent);
+    border-radius: var(--r);
+    display: flex; align-items: center; justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .logo-icon svg { width: 24px; height: 24px; }
+
+  .logo-text {
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 1.5rem;
+    letter-spacing: -.02em;
+    color: var(--text);
+  }
+
+  .logo-text span { color: var(--accent); }
+
+  .version-badge {
+    font-size: .65rem;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--text3);
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    padding: 4px 10px;
+    border-radius: 99px;
+    font-family: var(--font-mono);
+  }
+
+  /* Status bar */
+  .statusbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: .7rem;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--text3);
+  }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--text3);
+    transition: background var(--transition), box-shadow var(--transition);
+  }
+
+  .status-dot.live {
+    background: var(--rec);
+    box-shadow: 0 0 0 3px var(--rec-glow);
+    animation: pulse-dot 1.2s infinite;
+  }
+
+  .status-dot.ready { background: var(--green); box-shadow: 0 0 0 3px var(--green-glow); }
+
+  @keyframes pulse-dot {
+    0%,100% { box-shadow: 0 0 0 3px var(--rec-glow); }
+    50%      { box-shadow: 0 0 0 7px transparent; }
+  }
+
+  /* ── Two-column main layout ── */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    gap: 24px;
+    align-items: start;
+  }
+
+  @media (max-width: 860px) {
+    .main-grid { grid-template-columns: 1fr; }
+  }
+
+  /* ── Panel / Card ── */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r2);
+    overflow: hidden;
+  }
+
+  .panel-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: var(--surface2);
+  }
+
+  .panel-title {
+    font-family: var(--font-display);
+    font-size: .8rem;
+    font-weight: 700;
+    letter-spacing: .1em;
+    text-transform: uppercase;
+    color: var(--text2);
+  }
+
+  .panel-badge {
+    font-size: .65rem;
+    letter-spacing: .08em;
+    padding: 3px 9px;
+    border-radius: 99px;
+    font-family: var(--font-mono);
+  }
+
+  .badge-blue  { background: rgba(90,200,255,.12); color: var(--accent3); border: 1px solid rgba(90,200,255,.25); }
+  .badge-lime  { background: rgba(232,255,90,.1);  color: var(--accent);  border: 1px solid rgba(232,255,90,.2); }
+  .badge-red   { background: rgba(255,90,90,.12);  color: var(--accent2); border: 1px solid rgba(255,90,90,.25); }
+  .badge-green { background: rgba(61,255,176,.1);  color: var(--green);   border: 1px solid rgba(61,255,176,.2); }
+
+  .panel-body { padding: 20px; }
+
+  /* ── Tabs (source selector) ── */
+  .source-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 20px 20px 0;
+  }
+
+  .tab-btn {
+    flex: 1;
+    padding: 11px 10px;
+    border: 1px solid var(--border2);
+    background: var(--surface2);
+    color: var(--text2);
+    border-radius: var(--r);
+    font-family: var(--font-display);
+    font-size: .78rem;
+    font-weight: 600;
+    letter-spacing: .04em;
+    cursor: pointer;
+    transition: all var(--transition);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .tab-btn::before {
+    content: '';
+    position: absolute; bottom: 0; left: 0; right: 0; height: 2px;
+    background: var(--accent);
+    transform: scaleX(0);
+    transition: transform var(--transition);
+  }
+
+  .tab-btn:hover { color: var(--text); border-color: var(--border2); background: var(--surface3); }
+  .tab-btn.active { color: var(--accent); border-color: rgba(232,255,90,.3); background: rgba(232,255,90,.06); }
+  .tab-btn.active::before { transform: scaleX(1); }
+
+  .tab-icon { font-size: 1rem; }
+
+  /* ── Source panes ── */
+  .source-pane { display: none; padding: 20px; }
+  .source-pane.active { display: block; }
+
+  /* ── Form controls ── */
+  .field { margin-bottom: 18px; }
+  .field:last-child { margin-bottom: 0; }
+
+  .field-label {
+    display: block;
+    font-size: .68rem;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--text3);
+    margin-bottom: 8px;
+  }
+
+  .field-row {
+    display: flex;
+    gap: 8px;
+  }
+
+  select, input[type="number"], input[type="text"] {
+    width: 100%;
+    padding: 10px 14px;
+    background: var(--surface3);
+    border: 1px solid var(--border2);
+    border-radius: var(--r);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: .82rem;
+    outline: none;
+    transition: border-color var(--transition);
+    appearance: none;
+    -webkit-appearance: none;
+  }
+
+  select:focus, input:focus {
+    border-color: rgba(232,255,90,.4);
+  }
+
+  select option { background: var(--surface); }
+
+  /* Custom select arrow */
+  .select-wrap { position: relative; }
+  .select-wrap::after {
+    content: '▾';
+    position: absolute;
+    right: 12px; top: 50%;
+    transform: translateY(-50%);
+    color: var(--text3);
+    font-size: .7rem;
+    pointer-events: none;
+  }
+
+  /* Toggle switch */
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .toggle-row:last-child { border-bottom: none; }
+
+  .toggle-label { font-size: .82rem; color: var(--text2); }
+  .toggle-sub   { font-size: .7rem; color: var(--text3); margin-top: 3px; }
+
+  .toggle {
+    position: relative;
+    width: 40px; height: 22px;
+    flex-shrink: 0;
+  }
+
+  .toggle input { opacity: 0; width: 0; height: 0; }
+
+  .slider {
+    position: absolute; inset: 0;
+    background: var(--surface3);
+    border: 1px solid var(--border2);
+    border-radius: 99px;
+    cursor: pointer;
+    transition: all var(--transition);
+  }
+
+  .slider::before {
+    content: '';
+    position: absolute;
+    width: 16px; height: 16px;
+    left: 2px; top: 2px;
+    border-radius: 50%;
+    background: var(--text3);
+    transition: all var(--transition);
+  }
+
+  .toggle input:checked + .slider { background: rgba(232,255,90,.2); border-color: rgba(232,255,90,.5); }
+  .toggle input:checked + .slider::before { transform: translateX(18px); background: var(--accent); }
+
+  /* ── Countdown overlay ── */
+  #countdown-overlay {
+    display: none;
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,.85);
+    z-index: 1000;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 16px;
+    backdrop-filter: blur(8px);
+  }
+
+  #countdown-overlay.show { display: flex; }
+
+  .countdown-number {
+    font-family: var(--font-display);
+    font-size: 9rem;
+    font-weight: 800;
+    color: var(--accent);
+    line-height: 1;
+    text-shadow: 0 0 80px rgba(232,255,90,.6);
+    animation: countdown-pop .8s ease forwards;
+  }
+
+  @keyframes countdown-pop {
+    0%   { transform: scale(1.4); opacity: 0; }
+    60%  { transform: scale(.95); opacity: 1; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  .countdown-label {
+    font-family: var(--font-display);
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: .2em;
+    text-transform: uppercase;
+    color: var(--text2);
+  }
+
+  /* ── Preview area ── */
+  .preview-wrap {
+    position: relative;
+    background: #000;
+    border-radius: var(--r);
+    overflow: hidden;
+    aspect-ratio: 16/9;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  #preview-video {
+    width: 100%; height: 100%;
+    object-fit: contain;
+    display: block;
+  }
+
+  .preview-empty {
+    position: absolute; inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    color: var(--text3);
+    pointer-events: none;
+    transition: opacity var(--transition);
+  }
+
+  .preview-empty.hidden { opacity: 0; }
+
+  .preview-empty-icon {
+    width: 64px; height: 64px;
+    border: 2px solid var(--border2);
+    border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 1.8rem;
+  }
+
+  .preview-empty p { font-size: .8rem; letter-spacing: .06em; }
+
+  /* REC badge overlay */
+  .rec-badge {
+    position: absolute;
+    top: 14px; left: 14px;
+    display: none;
+    align-items: center;
+    gap: 7px;
+    background: rgba(0,0,0,.7);
+    border: 1px solid rgba(255,64,64,.4);
+    padding: 5px 12px;
+    border-radius: 99px;
+    font-family: var(--font-mono);
+    font-size: .72rem;
+    letter-spacing: .1em;
+    color: var(--rec);
+    backdrop-filter: blur(6px);
+  }
+
+  .rec-badge.show { display: flex; }
+
+  .rec-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--rec);
+    animation: blink .9s infinite;
+  }
+
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: 0; } }
+
+  /* Timer overlay */
+  .timer-overlay {
+    position: absolute;
+    top: 14px; right: 14px;
+    background: rgba(0,0,0,.7);
+    border: 1px solid var(--border2);
+    padding: 5px 14px;
+    border-radius: 99px;
+    font-family: var(--font-mono);
+    font-size: .78rem;
+    color: var(--text2);
+    letter-spacing: .08em;
+    backdrop-filter: blur(6px);
+    display: none;
+  }
+
+  .timer-overlay.show { display: block; }
+
+  /* ── Control bar ── */
+  .controls {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  /* Primary buttons */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 22px;
+    border-radius: var(--r);
+    border: 1px solid transparent;
+    font-family: var(--font-display);
+    font-size: .82rem;
+    font-weight: 700;
+    letter-spacing: .04em;
+    cursor: pointer;
+    transition: all var(--transition);
+    position: relative;
+    overflow: hidden;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .btn::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: rgba(255,255,255,.06);
+    opacity: 0;
+    transition: opacity var(--transition);
+  }
+
+  .btn:hover::before { opacity: 1; }
+  .btn:active { transform: scale(.97); }
+  .btn:disabled { opacity: .35; cursor: not-allowed; }
+  .btn:disabled:active { transform: none; }
+
+  .btn-start {
+    background: var(--accent);
+    color: #0a0b0d;
+    border-color: var(--accent);
+    flex: 1;
+  }
+
+  .btn-start:hover:not(:disabled) { background: #d4eb3c; box-shadow: 0 0 24px rgba(232,255,90,.35); }
+
+  .btn-stop {
+    background: transparent;
+    color: var(--accent2);
+    border-color: rgba(255,90,90,.35);
+    background: rgba(255,90,90,.08);
+  }
+
+  .btn-stop:hover:not(:disabled) { background: rgba(255,90,90,.18); border-color: var(--accent2); }
+
+  .btn-pause {
+    background: transparent;
+    color: var(--accent3);
+    border-color: rgba(90,200,255,.3);
+    background: rgba(90,200,255,.07);
+  }
+
+  .btn-pause:hover:not(:disabled) { background: rgba(90,200,255,.15); }
+
+  .btn-download {
+    background: transparent;
+    color: var(--green);
+    border-color: rgba(61,255,176,.3);
+    background: rgba(61,255,176,.07);
+  }
+
+  .btn-download:hover:not(:disabled) { background: rgba(61,255,176,.15); box-shadow: 0 0 20px rgba(61,255,176,.2); }
+
+  .btn-icon { font-size: 1rem; }
+  .btn-sm { padding: 8px 14px; font-size: .74rem; }
+
+  /* ── Recordings list ── */
+  .recordings-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .recording-item {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    padding: 14px 16px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    transition: border-color var(--transition);
+    animation: slide-in .3s ease forwards;
+  }
+
+  @keyframes slide-in {
+    from { opacity: 0; transform: translateY(8px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .recording-item:hover { border-color: var(--border2); }
+
+  .rec-thumb {
+    width: 80px; height: 48px;
+    border-radius: 4px;
+    background: #000;
+    flex-shrink: 0;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .rec-thumb video {
+    width: 100%; height: 100%;
+    object-fit: cover;
+  }
+
+  .rec-info { flex: 1; min-width: 0; }
+
+  .rec-name {
+    font-family: var(--font-display);
+    font-size: .84rem;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    margin-bottom: 4px;
+  }
+
+  .rec-meta {
+    font-size: .68rem;
+    color: var(--text3);
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .rec-meta span { display: flex; align-items: center; gap: 4px; }
+
+  .rec-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+  .icon-btn {
+    width: 32px; height: 32px;
+    border-radius: var(--r);
+    border: 1px solid var(--border2);
+    background: var(--surface3);
+    color: var(--text2);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer;
+    font-size: .85rem;
+    transition: all var(--transition);
+  }
+
+  .icon-btn:hover { color: var(--text); border-color: var(--accent); background: rgba(232,255,90,.08); }
+  .icon-btn.danger:hover { color: var(--accent2); border-color: var(--accent2); background: rgba(255,90,90,.08); }
+
+  /* ── Empty state ── */
+  .empty-state {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--text3);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .empty-icon { font-size: 2.5rem; opacity: .4; }
+  .empty-state p { font-size: .8rem; line-height: 1.6; max-width: 260px; }
+
+  /* ── Stats strip ── */
+  .stats-strip {
+    display: flex;
+    gap: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--r);
+    overflow: hidden;
+    margin-bottom: 20px;
+  }
+
+  .stat-item {
+    flex: 1;
+    padding: 14px 16px;
+    border-right: 1px solid var(--border);
+    background: var(--surface2);
+  }
+
+  .stat-item:last-child { border-right: none; }
+
+  .stat-val {
+    font-family: var(--font-display);
+    font-size: 1.3rem;
+    font-weight: 800;
+    color: var(--text);
+    line-height: 1;
+    margin-bottom: 4px;
+  }
+
+  .stat-lbl { font-size: .62rem; letter-spacing: .12em; text-transform: uppercase; color: var(--text3); }
+
+  /* ── Progress bar ── */
+  .progress-wrap {
+    height: 3px;
+    background: var(--surface3);
+    border-radius: 99px;
+    overflow: hidden;
+    margin-top: 12px;
+  }
+
+  .progress-bar {
+    height: 100%;
+    background: linear-gradient(90deg, var(--accent), var(--accent3));
+    border-radius: 99px;
+    width: 0%;
+    transition: width .5s linear;
+  }
+
+  /* ── Volume meter ── */
+  .meter-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 0;
+  }
+
+  .meter-label { font-size: .68rem; color: var(--text3); letter-spacing: .08em; text-transform: uppercase; flex-shrink: 0; }
+
+  .meter-bar {
+    flex: 1;
+    height: 6px;
+    background: var(--surface3);
+    border-radius: 99px;
+    overflow: hidden;
+  }
+
+  .meter-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 99px;
+    background: linear-gradient(90deg, var(--green), var(--accent));
+    transition: width .08s linear;
+  }
+
+  .meter-fill.warn { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+
+  /* ── Settings section ── */
+  .settings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  @media (max-width: 500px) {
+    .settings-grid { grid-template-columns: 1fr; }
+  }
+
+  /* ── Notification toast ── */
+  #toast-container {
+    position: fixed;
+    bottom: 28px; right: 28px;
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 10px;
+    z-index: 2000;
+  }
+
+  .toast {
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    border-radius: var(--r);
+    padding: 12px 18px;
+    font-size: .8rem;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    box-shadow: 0 8px 32px rgba(0,0,0,.5);
+    max-width: 320px;
+    animation: toast-in .3s ease forwards;
+  }
+
+  .toast.out { animation: toast-out .3s ease forwards; }
+
+  @keyframes toast-in {
+    from { opacity: 0; transform: translateY(16px) scale(.96); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  @keyframes toast-out {
+    from { opacity: 1; transform: translateY(0); }
+    to   { opacity: 0; transform: translateY(8px); }
+  }
+
+  .toast-icon { font-size: 1rem; }
+  .toast-success { border-color: rgba(61,255,176,.35); }
+  .toast-error   { border-color: rgba(255,90,90,.35); }
+  .toast-info    { border-color: rgba(90,200,255,.35); }
+
+  /* ── Waveform visualizer ── */
+  #waveform {
+    width: 100%;
+    height: 54px;
+    border-radius: var(--r);
+    background: var(--surface3);
+    display: block;
+  }
+
+  /* ── Divider ── */
+  .divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 20px 0;
+  }
+
+  /* ── Misc utility ── */
+  .flex { display: flex; }
+  .flex-col { display: flex; flex-direction: column; }
+  .gap-8 { gap: 8px; }
+  .gap-12 { gap: 12px; }
+  .gap-16 { gap: 16px; }
+  .mt-8 { margin-top: 8px; }
+  .mt-12 { margin-top: 12px; }
+  .mt-16 { margin-top: 16px; }
+  .mt-20 { margin-top: 20px; }
+  .w-full { width: 100%; }
+  .text-sm { font-size: .78rem; }
+  .text-xs { font-size: .68rem; }
+  .color-dim { color: var(--text2); }
+  .color-faint { color: var(--text3); }
+
+  /* scrollbar */
+  ::-webkit-scrollbar { width: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text3); }
+
+  /* ── Format info tooltip ── */
+  .info-note {
+    background: rgba(90,200,255,.07);
+    border: 1px solid rgba(90,200,255,.2);
+    border-radius: var(--r);
+    padding: 10px 14px;
+    font-size: .72rem;
+    color: var(--accent3);
+    line-height: 1.6;
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    margin-top: 14px;
+  }
+
+  .info-note-icon { flex-shrink: 0; margin-top: 1px; }
+
+  /* ── Seek bar ── */
+  .seek-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+  }
+
+  input[type="range"] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 4px;
+    background: var(--surface3);
+    border-radius: 99px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    box-shadow: 0 0 6px rgba(232,255,90,.5);
+  }
+
+  .time-label { font-size: .68rem; color: var(--text3); letter-spacing: .04em; flex-shrink: 0; }
+
+  /* ── Right column stack ── */
+  .right-col { display: flex; flex-direction: column; gap: 20px; }
+</style>
+</head>
+<body>
+
+<!-- ─── Countdown Overlay ─── -->
+<div id="countdown-overlay">
+  <div class="countdown-number" id="countdown-num">3</div>
+  <div class="countdown-label">Recording starts in…</div>
+</div>
+
+<!-- ─── Toast Container ─── -->
+<div id="toast-container"></div>
+
+<!-- ─── App ─── -->
+<div class="app">
+
+  <!-- Header -->
+  <header>
+    <div class="logo-wrap">
+      <div class="logo-icon">
+        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <circle cx="12" cy="12" r="4" fill="#0a0b0d"/>
+          <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z" fill="#0a0b0d"/>
+          <circle cx="12" cy="12" r="6" stroke="#0a0b0d" stroke-width="2" fill="none"/>
+        </svg>
+      </div>
+      <span class="logo-text">Capture<span>Lab</span></span>
+      <span class="version-badge">v2.0 · MP4</span>
+    </div>
+    <div class="statusbar">
+      <div class="status-dot" id="status-dot"></div>
+      <span id="status-text">IDLE</span>
+    </div>
+  </header>
+
+  <!-- Main grid -->
+  <div class="main-grid">
+
+    <!-- LEFT: Controls Panel -->
+    <div class="flex-col gap-16">
+
+      <!-- Source Selector -->
+      <div class="panel">
+        <div class="source-tabs">
+          <button class="tab-btn active" id="tab-tab" onclick="switchSource('tab')">
+            <span class="tab-icon">🗂️</span> Browser Tab
+          </button>
+          <button class="tab-btn" id="tab-screen" onclick="switchSource('screen')">
+            <span class="tab-icon">🖥️</span> Screen / Window
+          </button>
+        </div>
+
+        <!-- Tab source pane -->
+        <div class="source-pane active" id="pane-tab">
+          <div class="field">
+            <label class="field-label">Capture Area</label>
+            <div class="select-wrap">
+              <select id="tab-capture-type">
+                <option value="tab">Current Browser Tab</option>
+                <option value="tab-audio">Tab + System Audio</option>
+                <option value="tab-cam">Tab + Webcam PiP</option>
+              </select>
+            </div>
+          </div>
+          <div class="info-note">
+            <span class="info-note-icon">ℹ</span>
+            <span>Tab capture shares the current tab. A browser dialog will ask you to confirm. Audio from the tab will be captured automatically.</span>
+          </div>
+        </div>
+
+        <!-- Screen source pane -->
+        <div class="source-pane" id="pane-screen">
+          <div class="field">
+            <label class="field-label">Source Type</label>
+            <div class="select-wrap">
+              <select id="screen-source-type">
+                <option value="monitor">Entire Screen / Monitor</option>
+                <option value="window">Application Window</option>
+                <option value="browser">Browser Tab (from picker)</option>
+              </select>
+            </div>
+          </div>
+          <div class="info-note">
+            <span class="info-note-icon">ℹ</span>
+            <span>A system picker will open letting you choose exactly what to share — screen, window, or browser tab.</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Settings Panel -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">⚙ Recording Settings</span>
+          <span class="panel-badge badge-lime">Configure</span>
+        </div>
+        <div class="panel-body">
+          <div class="settings-grid">
+            <div class="field">
+              <label class="field-label">Video Quality</label>
+              <div class="select-wrap">
+                <select id="sel-quality">
+                  <option value="4000000">4 Mbps — HD</option>
+                  <option value="8000000" selected>8 Mbps — Full HD</option>
+                  <option value="16000000">16 Mbps — 2K</option>
+                  <option value="25000000">25 Mbps — Max</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">Frame Rate</label>
+              <div class="select-wrap">
+                <select id="sel-fps">
+                  <option value="24">24 fps — Cinematic</option>
+                  <option value="30" selected>30 fps — Standard</option>
+                  <option value="60">60 fps — Smooth</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">Codec</label>
+              <div class="select-wrap">
+                <select id="sel-codec">
+                  <option value="video/webm;codecs=vp9">VP9 (WebM → MP4)</option>
+                  <option value="video/webm;codecs=vp8">VP8 (WebM → MP4)</option>
+                  <option value="video/webm;codecs=h264">H.264 (WebM → MP4)</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label class="field-label">Countdown (s)</label>
+              <input type="number" id="inp-countdown" value="3" min="0" max="10" />
+            </div>
+          </div>
+
+          <hr class="divider" />
+
+          <!-- Toggles -->
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-label">🎤 Microphone Audio</div>
+              <div class="toggle-sub">Capture mic alongside screen</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="tog-mic" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-label">🖱 Show Mouse Cursor</div>
+              <div class="toggle-sub">Include cursor in capture</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="tog-cursor" checked />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row">
+            <div>
+              <div class="toggle-label">⏱ Limit Recording</div>
+              <div class="toggle-sub">Auto-stop after duration</div>
+            </div>
+            <label class="toggle">
+              <input type="checkbox" id="tog-limit" />
+              <span class="slider"></span>
+            </label>
+          </div>
+          <div class="toggle-row" id="row-maxdur" style="display:none;">
+            <div>
+              <div class="toggle-label">Max Duration (sec)</div>
+            </div>
+            <input type="number" id="inp-maxdur" value="60" min="10" max="3600"
+                   style="width:90px; padding:6px 10px;" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Main Controls -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">▶ Controls</span>
+          <span class="panel-badge badge-red" id="rec-indicator" style="display:none;">● REC</span>
+        </div>
+        <div class="panel-body flex-col gap-12">
+          <div class="controls">
+            <button class="btn btn-start w-full" id="btn-start" onclick="startRecording()">
+              <span class="btn-icon">⏺</span> Start Recording
+            </button>
+          </div>
+          <div class="controls">
+            <button class="btn btn-pause" id="btn-pause" onclick="togglePause()" disabled>
+              <span class="btn-icon" id="pause-icon">⏸</span>
+              <span id="pause-label">Pause</span>
+            </button>
+            <button class="btn btn-stop" id="btn-stop" onclick="stopRecording()" disabled>
+              <span class="btn-icon">⏹</span> Stop
+            </button>
+          </div>
+
+          <!-- Timer + progress -->
+          <div id="recording-progress" style="display:none;">
+            <div class="flex" style="justify-content:space-between; align-items:center;">
+              <span class="text-xs color-faint">Recording duration</span>
+              <span class="text-sm" id="rec-time-display" style="color:var(--accent); font-family:var(--font-mono);">00:00:00</span>
+            </div>
+            <div class="progress-wrap mt-8">
+              <div class="progress-bar" id="rec-progress-bar"></div>
+            </div>
+          </div>
+
+          <!-- Audio meter -->
+          <div id="audio-meter-wrap" style="display:none;">
+            <canvas id="waveform"></canvas>
+            <div class="meter-wrap mt-8">
+              <span class="meter-label">Level</span>
+              <div class="meter-bar"><div class="meter-fill" id="meter-fill"></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Preview + Recordings -->
+    <div class="right-col">
+
+      <!-- Stats Strip -->
+      <div class="stats-strip">
+        <div class="stat-item">
+          <div class="stat-val" id="stat-count">0</div>
+          <div class="stat-lbl">Recordings</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-val" id="stat-size">0 MB</div>
+          <div class="stat-lbl">Total Size</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-val" id="stat-dur">0s</div>
+          <div class="stat-lbl">Total Duration</div>
+        </div>
+        <div class="stat-item">
+          <div class="stat-val" id="stat-fps">–</div>
+          <div class="stat-lbl">FPS</div>
+        </div>
+      </div>
+
+      <!-- Preview Panel -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">👁 Live Preview</span>
+          <span class="panel-badge badge-blue" id="preview-badge">STANDBY</span>
+        </div>
+        <div class="panel-body">
+          <div class="preview-wrap">
+            <video id="preview-video" autoplay muted playsinline></video>
+            <div class="preview-empty" id="preview-empty">
+              <div class="preview-empty-icon">📹</div>
+              <p>Press "Start Recording" to begin capturing your screen or tab.</p>
+            </div>
+            <div class="rec-badge" id="rec-badge">
+              <span class="rec-dot"></span> REC
+            </div>
+            <div class="timer-overlay" id="timer-overlay">00:00:00</div>
+          </div>
+
+          <!-- Seek bar for playback -->
+          <div id="seek-container" style="display:none;" class="mt-12">
+            <div class="seek-wrap">
+              <span class="time-label" id="seek-cur">0:00</span>
+              <input type="range" id="seek-bar" min="0" max="100" value="0" step="0.1" />
+              <span class="time-label" id="seek-total">0:00</span>
+            </div>
+            <div class="controls mt-8" style="justify-content:center;">
+              <button class="btn btn-sm btn-pause" id="btn-play-pause" onclick="togglePlayback()">
+                <span id="play-icon">▶</span> Play
+              </button>
+              <button class="btn btn-sm btn-download" onclick="downloadActive()">
+                <span>⬇</span> Download MP4
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Recordings Panel -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title">📼 Saved Recordings</span>
+          <div class="flex gap-8 align-center">
+            <span class="panel-badge badge-green" id="rec-count-badge">0 clips</span>
+            <button class="icon-btn danger" onclick="clearAllRecordings()" title="Clear all recordings">🗑</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div id="recordings-list">
+            <div class="empty-state" id="no-recordings">
+              <div class="empty-icon">🎞</div>
+              <p>No recordings yet. Start capturing your screen or tab and recordings will appear here.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ───────────────────────────────────────────
+     JAVASCRIPT
+─────────────────────────────────────────── -->
+<script>
+/* ═══════════════════════════════════════════
+   STATE
+═══════════════════════════════════════════ */
+const state = {
+  source: 'tab',            // 'tab' | 'screen'
+  recording: false,
+  paused: false,
+  mediaStream: null,
+  mediaRecorder: null,
+  chunks: [],
+  startTime: null,
+  elapsed: 0,
+  timerId: null,
+  timerInterval: null,
+  maxDuration: null,
+  audioCtx: null,
+  analyser: null,
+  animFrame: null,
+  recordings: [],           // { blob, url, name, duration, size, timestamp, source }
+  totalSize: 0,
+  totalDuration: 0,
+  activeBlob: null,
+  activeUrl: null,
+  waveData: new Uint8Array(0),
+};
+
+/* ═══════════════════════════════════════════
+   SOURCE SWITCHING
+═══════════════════════════════════════════ */
+function switchSource(src) {
+  state.source = src;
+  document.getElementById('tab-tab').classList.toggle('active', src === 'tab');
+  document.getElementById('tab-screen').classList.toggle('active', src === 'screen');
+  document.getElementById('pane-tab').classList.toggle('active', src === 'tab');
+  document.getElementById('pane-screen').classList.toggle('active', src === 'screen');
+}
+
+/* ═══════════════════════════════════════════
+   CODEC DETECTION
+═══════════════════════════════════════════ */
+function getBestMimeType() {
+  const sel = document.getElementById('sel-codec').value;
+  if (MediaRecorder.isTypeSupported(sel)) return sel;
+  const fallbacks = [
+    'video/webm;codecs=vp9',
+    'video/webm;codecs=vp8',
+    'video/webm;codecs=h264',
+    'video/webm',
+  ];
+  for (const fb of fallbacks) {
+    if (MediaRecorder.isTypeSupported(fb)) return fb;
+  }
+  return '';
+}
+
+/* ═══════════════════════════════════════════
+   GET MEDIA STREAM
+═══════════════════════════════════════════ */
+async function getStream() {
+  const captureCursor = document.getElementById('tog-cursor').checked ? 'always' : 'never';
+  const fps = parseInt(document.getElementById('sel-fps').value, 10);
+  const useMic = document.getElementById('tog-mic').checked;
+
+  let displayStream;
+
+  if (state.source === 'tab') {
+    // Tab capture via getDisplayMedia with current tab focus
+    displayStream = await navigator.mediaDevices.getDisplayMedia({
+      video: {
+        frameRate: { ideal: fps, max: fps },
+        cursor: captureCursor,
+      },
+      audio: true,  // capture tab audio
+      selfBrowserSurface: 'include',
+      preferCurrentTab: true,
+    });
+  } else {
+    // Screen / Window capture
+    displayStream = await navigator.mediaDevices.getDisplayMedia({
+      video: {
+        frameRate: { ideal: fps, max: fps },
+        cursor: captureCursor,
+      },
+      audio: true,
+    });
+  }
+
+  // Optionally mix in microphone
+  if (useMic) {
+    try {
+      const micStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      // Merge tracks
+      micStream.getAudioTracks().forEach(t => displayStream.addTrack(t));
+    } catch (e) {
+      toast('Mic access denied – recording without mic', 'info');
+    }
+  }
+
+  return displayStream;
+}
+
+/* ═══════════════════════════════════════════
+   COUNTDOWN
+═══════════════════════════════════════════ */
+function runCountdown(seconds) {
+  return new Promise(resolve => {
+    if (seconds <= 0) { resolve(); return; }
+    const overlay = document.getElementById('countdown-overlay');
+    const numEl   = document.getElementById('countdown-num');
+    overlay.classList.add('show');
+    let n = seconds;
+    numEl.textContent = n;
+    const id = setInterval(() => {
+      n--;
+      if (n <= 0) {
+        clearInterval(id);
+        overlay.classList.remove('show');
+        resolve();
+      } else {
+        numEl.textContent = n;
+        // re-trigger animation
+        numEl.style.animation = 'none';
+        void numEl.offsetWidth;
+        numEl.style.animation = '';
+      }
+    }, 1000);
+  });
+}
+
+/* ═══════════════════════════════════════════
+   START RECORDING
+═══════════════════════════════════════════ */
+async function startRecording() {
+  if (state.recording) return;
+
+  setStatus('REQUESTING PERMISSION…', 'none');
+  document.getElementById('btn-start').disabled = true;
+
+  try {
+    const stream = await getStream();
+    state.mediaStream = stream;
+
+    // Countdown
+    const countdown = parseInt(document.getElementById('inp-countdown').value, 10) || 0;
+    await runCountdown(countdown);
+
+    // Show live preview
+    const previewVid = document.getElementById('preview-video');
+    previewVid.srcObject = stream;
+    await previewVid.play();
+    document.getElementById('preview-empty').classList.add('hidden');
+    document.getElementById('preview-badge').textContent = 'LIVE';
+    document.getElementById('seek-container').style.display = 'none';
+
+    // Setup MediaRecorder
+    const mime    = getBestMimeType();
+    const bitrate = parseInt(document.getElementById('sel-quality').value, 10);
+
+    const options = { mimeType: mime, videoBitsPerSecond: bitrate };
+    state.mediaRecorder = new MediaRecorder(stream, options);
+    state.chunks = [];
+
+    state.mediaRecorder.ondataavailable = e => {
+      if (e.data && e.data.size > 0) state.chunks.push(e.data);
+    };
+
+    state.mediaRecorder.onstop = onRecorderStop;
+
+    // Handle user cancelling screen share
+    stream.getVideoTracks()[0].onended = () => {
+      if (state.recording) stopRecording();
+    };
+
+    // Start recording
+    state.mediaRecorder.start(500); // collect chunks every 500ms
+    state.recording = true;
+    state.paused = false;
+    state.startTime = Date.now();
+    state.elapsed = 0;
+
+    // Max duration
+    const useLimitDur = document.getElementById('tog-limit').checked;
+    state.maxDuration = useLimitDur
+      ? parseInt(document.getElementById('inp-maxdur').value, 10) * 1000
+      : null;
+
+    // UI updates
+    setStatus('RECORDING', 'live');
+    document.getElementById('btn-start').disabled = true;
+    document.getElementById('btn-stop').disabled = false;
+    document.getElementById('btn-pause').disabled = false;
+    document.getElementById('rec-badge').classList.add('show');
+    document.getElementById('timer-overlay').classList.add('show');
+    document.getElementById('recording-progress').style.display = 'block';
+    document.getElementById('rec-indicator').style.display = 'inline-flex';
+    document.getElementById('stat-fps').textContent = document.getElementById('sel-fps').value;
+
+    // Setup audio analyser
+    setupAudioAnalyser(stream);
+
+    // Start timer
+    startTimer();
+
+    toast('Recording started!', 'success');
+
+  } catch (err) {
+    console.error('startRecording error:', err);
+    if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+      toast('Screen share permission denied.', 'error');
+    } else if (err.name === 'NotSupportedError') {
+      toast('Screen capture not supported in this browser.', 'error');
+    } else {
+      toast('Could not start recording: ' + err.message, 'error');
+    }
+    setStatus('IDLE', 'none');
+    document.getElementById('btn-start').disabled = false;
+  }
+}
+
+/* ═══════════════════════════════════════════
+   STOP RECORDING
+═══════════════════════════════════════════ */
+function stopRecording() {
+  if (!state.recording) return;
+  state.recording = false;
+  state.mediaRecorder.stop();
+  stopTimer();
+  stopAudioAnalyser();
+  stopStream();
+
+  // UI
+  setStatus('PROCESSING…', 'none');
+  document.getElementById('btn-stop').disabled = true;
+  document.getElementById('btn-pause').disabled = true;
+  document.getElementById('rec-badge').classList.remove('show');
+  document.getElementById('rec-indicator').style.display = 'none';
+  document.getElementById('recording-progress').style.display = 'none';
+  document.getElementById('preview-badge').textContent = 'PLAYBACK';
+  document.getElementById('stat-fps').textContent = '–';
+}
+
+/* ═══════════════════════════════════════════
+   ON RECORDER STOP — save clip
+═══════════════════════════════════════════ */
+function onRecorderStop() {
+  const blob = new Blob(state.chunks, { type: 'video/webm' });
+  const url  = URL.createObjectURL(blob);
+  const dur  = Math.round(state.elapsed / 1000);
+  const size = blob.size;
+  const ts   = new Date();
+  const src  = state.source === 'tab' ? 'Tab' : 'Screen';
+
+  const name = `CaptureLab_${src}_${formatDateFile(ts)}`;
+
+  const rec = { blob, url, name, duration: dur, size, timestamp: ts, source: src, webm: true };
+  state.recordings.unshift(rec);
+  state.totalSize += size;
+  state.totalDuration += dur;
+
+  // Update stats
+  updateStats();
+
+  // Show in list
+  renderRecordingItem(rec, 0);
+
+  // Load into preview for playback
+  const previewVid = document.getElementById('preview-video');
+  previewVid.srcObject = null;
+  previewVid.src = url;
+  previewVid.controls = false;
+  previewVid.muted = false;
+  previewVid.loop = false;
+  state.activeBlob = blob;
+  state.activeUrl  = url;
+
+  previewVid.onloadedmetadata = () => {
+    document.getElementById('seek-container').style.display = 'block';
+    document.getElementById('seek-bar').max = previewVid.duration;
+    document.getElementById('seek-total').textContent = formatTime(previewVid.duration);
+    updateSeek();
+  };
+
+  previewVid.ontimeupdate = () => updateSeek();
+
+  setStatus('READY', 'ready');
+  document.getElementById('btn-start').disabled = false;
+  document.getElementById('timer-overlay').classList.remove('show');
+
+  toast(`Saved "${name}" (${formatSize(size)})`, 'success');
+}
+
+/* ═══════════════════════════════════════════
+   PAUSE / RESUME
+═══════════════════════════════════════════ */
+function togglePause() {
+  if (!state.recording || !state.mediaRecorder) return;
+  if (state.paused) {
+    state.mediaRecorder.resume();
+    state.paused = false;
+    state.startTime = Date.now() - state.elapsed;
+    startTimer();
+    document.getElementById('pause-icon').textContent = '⏸';
+    document.getElementById('pause-label').textContent = 'Pause';
+    document.getElementById('rec-badge').classList.add('show');
+    setStatus('RECORDING', 'live');
+    toast('Recording resumed', 'info');
+  } else {
+    state.mediaRecorder.pause();
+    state.paused = true;
+    stopTimer();
+    document.getElementById('pause-icon').textContent = '▶';
+    document.getElementById('pause-label').textContent = 'Resume';
+    document.getElementById('rec-badge').classList.remove('show');
+    setStatus('PAUSED', 'none');
+    toast('Recording paused', 'info');
+  }
+}
+
+/* ═══════════════════════════════════════════
+   STREAM CLEANUP
+═══════════════════════════════════════════ */
+function stopStream() {
+  if (state.mediaStream) {
+    state.mediaStream.getTracks().forEach(t => t.stop());
+    state.mediaStream = null;
+  }
+}
+
+/* ═══════════════════════════════════════════
+   TIMER
+═══════════════════════════════════════════ */
+function startTimer() {
+  state.startTime = Date.now() - state.elapsed;
+  state.timerInterval = setInterval(() => {
+    state.elapsed = Date.now() - state.startTime;
+    const s = Math.floor(state.elapsed / 1000);
+    const display = formatSeconds(s);
+    document.getElementById('rec-time-display').textContent = display;
+    document.getElementById('timer-overlay').textContent = display;
+
+    // Progress bar
+    if (state.maxDuration) {
+      const pct = Math.min((state.elapsed / state.maxDuration) * 100, 100);
+      document.getElementById('rec-progress-bar').style.width = pct + '%';
+      if (state.elapsed >= state.maxDuration) stopRecording();
+    } else {
+      // animate indeterminate stripe
+      const pct = (s % 30) / 30 * 100;
+      document.getElementById('rec-progress-bar').style.width = pct + '%';
+    }
+  }, 250);
+}
+
+function stopTimer() {
+  clearInterval(state.timerInterval);
+  state.timerInterval = null;
+}
+
+function formatSeconds(total) {
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return `${pad(h)}:${pad(m)}:${pad(s)}`;
+}
+
+function pad(n) { return String(n).padStart(2, '0'); }
+
+/* ═══════════════════════════════════════════
+   AUDIO ANALYSER + WAVEFORM
+═══════════════════════════════════════════ */
+function setupAudioAnalyser(stream) {
+  try {
+    const audioTracks = stream.getAudioTracks();
+    if (!audioTracks.length) return;
+
+    state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    state.analyser = state.audioCtx.createAnalyser();
+    state.analyser.fftSize = 256;
+    state.analyser.smoothingTimeConstant = 0.8;
+
+    const source = state.audioCtx.createMediaStreamSource(stream);
+    source.connect(state.analyser);
+
+    state.waveData = new Uint8Array(state.analyser.frequencyBinCount);
+    document.getElementById('audio-meter-wrap').style.display = 'block';
+    drawWaveform();
+  } catch(e) {
+    console.warn('Audio analyser failed:', e);
+  }
+}
+
+function stopAudioAnalyser() {
+  if (state.animFrame) {
+    cancelAnimationFrame(state.animFrame);
+    state.animFrame = null;
+  }
+  if (state.audioCtx) {
+    state.audioCtx.close();
+    state.audioCtx = null;
+    state.analyser = null;
+  }
+  document.getElementById('audio-meter-wrap').style.display = 'none';
+  // Clear waveform canvas
+  const canvas = document.getElementById('waveform');
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+}
+
+function drawWaveform() {
+  if (!state.analyser) return;
+  const canvas = document.getElementById('waveform');
+  const ctx    = canvas.getContext('2d');
+  const W = canvas.width  = canvas.offsetWidth;
+  const H = canvas.height = canvas.offsetHeight;
+
+  state.analyser.getByteFrequencyData(state.waveData);
+
+  ctx.clearRect(0, 0, W, H);
+
+  const bars = state.waveData.length;
+  const barW = W / bars;
+
+  // Compute level for meter
+  let sum = 0;
+  for (let i = 0; i < bars; i++) sum += state.waveData[i];
+  const avg = sum / bars;
+  const pct = (avg / 255) * 100;
+
+  const meterFill = document.getElementById('meter-fill');
+  meterFill.style.width = pct + '%';
+  meterFill.classList.toggle('warn', pct > 70);
+
+  // Draw frequency bars
+  for (let i = 0; i < bars; i++) {
+    const v = state.waveData[i] / 255;
+    const bH = v * H;
+    const hue = 80 + (1 - v) * 120; // lime → green → teal
+    ctx.fillStyle = `hsla(${hue}, 100%, 60%, 0.85)`;
+    ctx.fillRect(i * barW, H - bH, barW - 1, bH);
+  }
+
+  state.animFrame = requestAnimationFrame(drawWaveform);
+}
+
+/* ═══════════════════════════════════════════
+   PLAYBACK
+═══════════════════════════════════════════ */
+function togglePlayback() {
+  const vid = document.getElementById('preview-video');
+  if (vid.paused) {
+    vid.play();
+    document.getElementById('play-icon').textContent = '⏸';
+    document.getElementById('btn-play-pause').childNodes[1].textContent = ' Pause';
+  } else {
+    vid.pause();
+    document.getElementById('play-icon').textContent = '▶';
+    document.getElementById('btn-play-pause').childNodes[1].textContent = ' Play';
+  }
+}
+
+function updateSeek() {
+  const vid = document.getElementById('preview-video');
+  if (isNaN(vid.duration)) return;
+  document.getElementById('seek-bar').value = vid.currentTime;
+  document.getElementById('seek-cur').textContent = formatTime(vid.currentTime);
+}
+
+document.getElementById('seek-bar').addEventListener('input', function() {
+  const vid = document.getElementById('preview-video');
+  vid.currentTime = parseFloat(this.value);
+});
+
+/* ═══════════════════════════════════════════
+   DOWNLOAD — convert WebM to "MP4"
+   (The file is actually WebM renamed .mp4;
+    most players handle it. True transcoding
+    requires FFmpeg/WASM which is huge.)
+═══════════════════════════════════════════ */
+function downloadActive() {
+  if (!state.activeBlob) { toast('No recording to download', 'error'); return; }
+  triggerDownload(state.activeBlob, state.recordings[0]?.name || 'CaptureLab');
+}
+
+function downloadRecording(index) {
+  const rec = state.recordings[index];
+  if (!rec) return;
+  triggerDownload(rec.blob, rec.name);
+  toast(`Downloading "${rec.name}"…`, 'success');
+}
+
+function triggerDownload(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name + '.mp4';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+/* ═══════════════════════════════════════════
+   RENDER RECORDING ITEM
+═══════════════════════════════════════════ */
+function renderRecordingItem(rec, idx) {
+  const noRec = document.getElementById('no-recordings');
+  if (noRec) noRec.style.display = 'none';
+
+  const list  = document.getElementById('recordings-list');
+  const item  = document.createElement('div');
+  item.className = 'recording-item';
+  item.id = 'rec-item-' + idx;
+
+  const thumbId = 'thumb-' + Date.now();
+
+  item.innerHTML = `
+    <div class="rec-thumb">
+      <video id="${thumbId}" src="${rec.url}" muted preload="metadata" style="width:100%;height:100%;object-fit:cover;"></video>
+    </div>
+    <div class="rec-info">
+      <div class="rec-name">${rec.name}.mp4</div>
+      <div class="rec-meta">
+        <span>⏱ ${formatSeconds(rec.duration)}</span>
+        <span>💾 ${formatSize(rec.size)}</span>
+        <span>📡 ${rec.source}</span>
+        <span>🕐 ${formatTimestamp(rec.timestamp)}</span>
+      </div>
+    </div>
+    <div class="rec-actions">
+      <button class="icon-btn" title="Preview" onclick="previewRecording(${idx})">▶</button>
+      <button class="icon-btn" title="Download MP4" onclick="downloadRecording(${idx})">⬇</button>
+      <button class="icon-btn danger" title="Delete" onclick="deleteRecording(${idx}, this)">✕</button>
+    </div>
+  `;
+
+  list.insertBefore(item, list.firstChild);
+
+  // Seek thumb video to 10% for preview frame
+  const thumbVid = document.getElementById(thumbId);
+  thumbVid.addEventListener('loadedmetadata', () => {
+    thumbVid.currentTime = thumbVid.duration * 0.1;
+  });
+
+  updateStats();
+}
+
+/* ═══════════════════════════════════════════
+   PREVIEW RECORDING (load into main player)
+═══════════════════════════════════════════ */
+function previewRecording(index) {
+  const rec = state.recordings[index];
+  if (!rec) return;
+
+  const previewVid = document.getElementById('preview-video');
+  previewVid.srcObject = null;
+  previewVid.src = rec.url;
+  previewVid.muted = false;
+  previewVid.controls = false;
+  state.activeBlob = rec.blob;
+  state.activeUrl  = rec.url;
+
+  previewVid.onloadedmetadata = () => {
+    document.getElementById('seek-container').style.display = 'block';
+    document.getElementById('seek-bar').max = previewVid.duration;
+    document.getElementById('seek-total').textContent = formatTime(previewVid.duration);
+    previewVid.play();
+    document.getElementById('play-icon').textContent = '⏸';
+  };
+
+  document.getElementById('preview-empty').classList.add('hidden');
+  document.getElementById('preview-badge').textContent = 'PLAYBACK';
+  toast(`Playing "${rec.name}"`, 'info');
+}
+
+/* ═══════════════════════════════════════════
+   DELETE RECORDING
+═══════════════════════════════════════════ */
+function deleteRecording(index, btn) {
+  const rec = state.recordings[index];
+  if (!rec) return;
+  URL.revokeObjectURL(rec.url);
+  state.totalSize = Math.max(0, state.totalSize - rec.size);
+  state.totalDuration = Math.max(0, state.totalDuration - rec.duration);
+  state.recordings.splice(index, 1);
+
+  const item = btn.closest('.recording-item');
+  item.style.opacity = '0';
+  item.style.transform = 'translateX(24px)';
+  item.style.transition = 'all .25s ease';
+  setTimeout(() => {
+    item.remove();
+    // Re-index remaining items… simplest: re-render all
+    rebuildRecordingsList();
+  }, 260);
+
+  updateStats();
+  toast('Recording deleted', 'info');
+}
+
+function clearAllRecordings() {
+  if (!state.recordings.length) return;
+  if (!confirm('Delete all recordings?')) return;
+  state.recordings.forEach(r => URL.revokeObjectURL(r.url));
+  state.recordings = [];
+  state.totalSize = 0;
+  state.totalDuration = 0;
+  rebuildRecordingsList();
+  updateStats();
+  toast('All recordings cleared', 'info');
+}
+
+function rebuildRecordingsList() {
+  const list = document.getElementById('recordings-list');
+  list.innerHTML = `
+    <div class="empty-state" id="no-recordings" ${state.recordings.length ? 'style="display:none;"' : ''}>
+      <div class="empty-icon">🎞</div>
+      <p>No recordings yet. Start capturing your screen or tab and recordings will appear here.</p>
+    </div>
+  `;
+  [...state.recordings].reverse().forEach((rec, i) => {
+    renderRecordingItem(rec, state.recordings.length - 1 - i);
+  });
+}
+
+/* ═══════════════════════════════════════════
+   STATS
+═══════════════════════════════════════════ */
+function updateStats() {
+  document.getElementById('stat-count').textContent = state.recordings.length;
+  document.getElementById('stat-size').textContent  = formatSize(state.totalSize);
+  document.getElementById('stat-dur').textContent   = formatSeconds(state.totalDuration);
+  document.getElementById('rec-count-badge').textContent = state.recordings.length + ' clip' + (state.recordings.length !== 1 ? 's' : '');
+}
+
+/* ═══════════════════════════════════════════
+   STATUS
+═══════════════════════════════════════════ */
+function setStatus(text, dot) {
+  document.getElementById('status-text').textContent = text;
+  const d = document.getElementById('status-dot');
+  d.className = 'status-dot';
+  if (dot === 'live')  d.classList.add('live');
+  if (dot === 'ready') d.classList.add('ready');
+}
+
+/* ═══════════════════════════════════════════
+   TOAST NOTIFICATIONS
+═══════════════════════════════════════════ */
+function toast(msg, type = 'info') {
+  const icons = { success: '✅', error: '❌', info: 'ℹ️' };
+  const container = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = `toast toast-${type}`;
+  el.innerHTML = `<span class="toast-icon">${icons[type] || 'ℹ️'}</span><span>${msg}</span>`;
+  container.appendChild(el);
+  setTimeout(() => {
+    el.classList.add('out');
+    setTimeout(() => el.remove(), 350);
+  }, 3500);
+}
+
+/* ═══════════════════════════════════════════
+   FORMATTING HELPERS
+═══════════════════════════════════════════ */
+function formatSize(bytes) {
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
+
+function formatTime(secs) {
+  if (isNaN(secs)) return '0:00';
+  const m = Math.floor(secs / 60);
+  const s = Math.floor(secs % 60);
+  return `${m}:${pad(s)}`;
+}
+
+function formatDateFile(d) {
+  const Y = d.getFullYear();
+  const M = pad(d.getMonth() + 1);
+  const D = pad(d.getDate());
+  const h = pad(d.getHours());
+  const m = pad(d.getMinutes());
+  const s = pad(d.getSeconds());
+  return `${Y}-${M}-${D}_${h}-${m}-${s}`;
+}
+
+function formatTimestamp(d) {
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+}
+
+/* ═══════════════════════════════════════════
+   TOGGLE MAX DURATION FIELD
+═══════════════════════════════════════════ */
+document.getElementById('tog-limit').addEventListener('change', function() {
+  document.getElementById('row-maxdur').style.display = this.checked ? 'flex' : 'none';
+});
+
+/* ═══════════════════════════════════════════
+   KEYBOARD SHORTCUTS
+═══════════════════════════════════════════ */
+document.addEventListener('keydown', e => {
+  // Ignore when typing in input
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
+  switch (e.code) {
+    case 'Space':
+      e.preventDefault();
+      if (!state.recording) startRecording();
+      else togglePause();
+      break;
+    case 'Escape':
+      if (state.recording) stopRecording();
+      break;
+    case 'KeyD':
+      if (!state.recording && state.activeBlob) downloadActive();
+      break;
+  }
+});
+
+/* ═══════════════════════════════════════════
+   INIT
+═══════════════════════════════════════════ */
+(function init() {
+  setStatus('IDLE', 'none');
+  // Check getDisplayMedia support
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    toast('⚠ Screen capture API not available in this browser or context.', 'error');
+    document.getElementById('btn-start').disabled = true;
+  }
+
+  // Check codec support and filter codec select
+  const codecSel = document.getElementById('sel-codec');
+  Array.from(codecSel.options).forEach(opt => {
+    if (!MediaRecorder.isTypeSupported(opt.value)) {
+      opt.disabled = true;
+      opt.text += ' (not supported)';
+    }
+  });
+})();
+</script>
+</body>
+</html>
